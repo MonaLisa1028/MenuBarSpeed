@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import SystemConfiguration
 
-// MARK: - 网速监控核心逻辑
+// MARK: - 网速监控核心逻辑（测速软件对标版）
 class NetworkMonitor {
     private var lastBytesIn: UInt64 = 0
     private var lastBytesOut: UInt64 = 0
@@ -12,6 +12,7 @@ class NetworkMonitor {
         (lastBytesIn, lastBytesOut) = getNetworkBytes()
     }
     
+    // 从系统底层内核获取最原始的字节数 (Bytes)
     private func getNetworkBytes() -> (UInt64, UInt64) {
         var bytesIn: UInt64 = 0
         var bytesOut: UInt64 = 0
@@ -39,33 +40,39 @@ class NetworkMonitor {
         let now = Date()
         let timeInterval = now.timeIntervalSince(lastTime)
         
-        guard timeInterval > 0 else { return ("0.0 B/s", "0.0 B/s") }
+        guard timeInterval > 0 else { return ("0.0 KB/s", "0.0 KB/s") }
         
-        let speedIn = Double(currentIn >= lastBytesIn ? currentIn - lastBytesIn : 0) / timeInterval
-        let speedOut = Double(currentOut >= lastBytesOut ? currentOut - lastBytesOut : 0) / timeInterval
+        // 严格计算每秒产生的原始字节数 (Bytes/s)
+        let speedInBytes = Double(currentIn >= lastBytesIn ? currentIn - lastBytesIn : 0) / timeInterval
+        let speedOutBytes = Double(currentOut >= lastBytesOut ? currentOut - lastBytesOut : 0) / timeInterval
         
         lastBytesIn = currentIn
         lastBytesOut = currentOut
         lastTime = now
         
-        return (formatBytes(speedIn), formatBytes(speedOut))
+        return (formatBytes(speedInBytes), formatBytes(speedOutBytes))
     }
     
+    // 🎯 对标专业测速软件的换算函数：严格除以 1024，百分位自动四舍五入
     private func formatBytes(_ bytesPerSecond: Double) -> String {
-        let tokens = ["B/s", "KB/s", "MB/s", "GB/s"]
-        var speed = bytesPerSecond
-        var order = 0
-        while speed >= 1024 && order < tokens.count - 1 {
-            order += 1
-            speed /= 1024
+        let kbBlock: Double = 1024.0
+        let mbBlock: Double = 1024.0 * 1024.0
+        
+        if bytesPerSecond < mbBlock {
+            // 第一、二档：小于 1MB (1,048,576 字节)，一律除以 1024.0 转成 KB/s
+            // 此时哪怕小于 1KB，也会精准算出 0.x KB/s
+            let speedInKB = bytesPerSecond / kbBlock
+            return String(format: "%.1f KB/s", speedInKB)
+        } else {
+            // 第三档：大于等于 1MB 以后，连续除以两次 1024.0 转成 MB/s，且在此封顶
+            let speedInMB = bytesPerSecond / mbBlock
+            return String(format: "%.1f MB/s", speedInMB)
         }
-        return String(format: "%.1f %@", speed, tokens[order])
     }
 }
 
 // MARK: - 菜单栏应用代理对象
 class AppDelegate: NSObject, NSApplicationDelegate {
-    // 关键改动：这里不再用 .variableLength(自适应)，而是直接指定 155 像素的固定宽度框
     let statusItem = NSStatusBar.system.statusItem(withLength: 155.0)
     let monitor = NetworkMonitor()
     var timer: Timer?
@@ -74,14 +81,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         
         if let button = statusItem.button {
-            // 文字在 155 像素的框里水平居中对齐，两边变动时不再会引起整体抖动
             button.alignment = .center
             button.title = "↑ 0.0 KB/s   ↓ 0.0 KB/s"
             button.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
         }
         
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "网络监视器 v1.2", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "网络监视器 v2.1 • 标准测速版", action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
